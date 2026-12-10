@@ -1,0 +1,45 @@
+{
+  "name": "paseo-plugin-orchestrator",
+  "version": "0.2.0",
+  "description": "Paseo plugin: an Explorer panel that pins the decisions and updates of orchestrator agents, plus timeline noise filters.",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/franciscomxs/paseo-plugins.git",
+    "directory": "plugins/orchestrator"
+  },
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "agents",
+    "orchestrator"
+  ],
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "README.md",
+    "index.client.tsx",
+    "index.server.ts",
+    "client/",
+    "server/",
+    "shared/",
+    "docs/"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "tsx --test test/*.test.ts",
+    "check": "npm run typecheck && npm test",
+    "coverage": "tsx --test --experimental-test-coverage --test-coverage-include='shared/**' --test-coverage-include='server/**' test/*.test.ts"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.17.5",
+    "@types/node": "^24.19.5",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}
