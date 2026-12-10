@@ -1,0 +1,7 @@
+{
+  "id": "paseo-plugin-monitor",
+  "name": "DD Monitor",
+  "requirements": {
+    "paseo": ">=0.17.5"
+  }
+}
