@@ -48,7 +48,7 @@ export function useReport(key: string | null) {
 }
 
 /** The Refresh button: skips the server cache and puts the answers in the queries. */
-export function useForceRefresh(key: string | null) {
+export function useForceRefresh(keys: readonly string[]) {
   const getOverview = useRpc(overviewRpc);
   const getReport = useRpc(reportRpc);
   const client = useQueryClient();
@@ -56,7 +56,7 @@ export function useForceRefresh(key: string | null) {
     mutationFn: async () => {
       const overview = await getOverview({ force: true });
       client.setQueryData(overviewKey, overview);
-      if (key !== null) client.setQueryData(reportKey(key), await getReport({ key, force: false }));
+      for (const key of keys) client.setQueryData(reportKey(key), await getReport({ key, force: false }));
     },
   });
 }

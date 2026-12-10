@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { type PluginWorkspacePanelProps, useTranslation } from "@getpaseo/plugin/client";
+import { type PluginWorkspacePanelProps, useSettings, useTranslation } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -9,6 +9,8 @@ import { Logs, Monitors, Summary } from "./detail";
 import { elapsed, errorText } from "./format";
 import { useForceRefresh, useOverview, useProjectKeys, useReport } from "./hooks";
 import { messages } from "./i18n";
+import { arrange } from "../shared/order";
+import { settingsDefinition } from "../shared/settings";
 import { OverviewView } from "./overview";
 import { Dot, ProductionTag, stateColor } from "./ui";
 
@@ -22,11 +24,13 @@ function useMinuteTick() {
 }
 
 /** "Project: All ▾", unfolding into every row, those needing attention first. */
-function ProjectPicker({ theme, rows, selected, onSelect }: { theme: PluginTheme; rows: Row[]; selected: string | null; onSelect(key: string | null): void }) {
+function ProjectPicker({ theme, rows, selected, onSelect }: { theme: PluginTheme; rows: Row[]; selected: readonly string[]; onSelect(key: string | null): void }) {
   const { t } = useTranslation(messages);
   const [open, setOpen] = useState(false);
   const c = theme.colors;
-  const current = rows.find((row) => row.key === selected);
+  const current = selected.length === 1 ? rows.find((row) => row.key === selected[0]) : undefined;
+  const label = selected.length === 0 ? t("all") : selected.length === 1 ? selected[0] : t("projectsCount", { count: selected.length });
+  const isSelected = (key: string | null) => (key === null ? selected.length === 0 : selected.length === 1 && selected[0] === key);
   const pick = (key: string | null) => {
     setOpen(false);
     onSelect(key);
@@ -35,9 +39,9 @@ function ProjectPicker({ theme, rows, selected, onSelect }: { theme: PluginTheme
     <Pressable
       key={key ?? "\u0000all"}
       accessibilityRole="button"
-      accessibilityState={{ selected: key === selected }}
+      accessibilityState={{ selected: isSelected(key) }}
       onPress={() => pick(key)}
-      style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 7, paddingHorizontal: 10, backgroundColor: key === selected ? c.surface2 : undefined }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 7, paddingHorizontal: 10, backgroundColor: isSelected(key) ? c.surface2 : undefined }}
     >
       {row ? <Dot color={stateColor(row.attention && row.state === "ok" ? "warn" : row.state, c)} /> : null}
       <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: 13 }}>
@@ -50,14 +54,14 @@ function ProjectPicker({ theme, rows, selected, onSelect }: { theme: PluginTheme
     <View style={{ marginBottom: 16 }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${t("project")}: ${current ? current.key : t("all")}`}
+        accessibilityLabel={`${t("project")}: ${label}`}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
         style={{ flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7 }}
       >
         <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{t("project")}</Text>
         <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: 13 }}>
-          {current ? current.key : t("all")}
+          {label}
         </Text>
         {current?.production ? <ProductionTag theme={theme} /> : null}
         <View style={{ flex: 1 }} />
@@ -90,20 +94,80 @@ function Detail({ theme, selected }: { theme: PluginTheme; selected: string }) {
   );
 }
 
-/** The Explorer tab: every service's Datadog health, or one project in detail. */
+/** A service's name and production tag, heading its section when several are shown together. */
+function SectionTitle({ theme, row, name }: { theme: PluginTheme; row: Row | undefined; name: string }) {
+  const c = theme.colors;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+      <Text style={{ color: c.foreground, fontWeight: "700", fontSize: 14 }}>{name}</Text>
+      {row?.production ? <ProductionTag theme={theme} /> : null}
+    </View>
+  );
+}
+
+/** One click back to the list of every service. */
+function BackLink({ theme, onPress }: { theme: PluginTheme; onPress(): void }) {
+  const { t } = useTranslation(messages);
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={t("all")} onPress={onPress} style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 12, alignSelf: "flex-start" }}>
+      <Icon name="ChevronLeft" size={14} color={theme.colors.accent} />
+      <Text style={{ color: theme.colors.accent, fontSize: 13 }}>{t("all")}</Text>
+    </Pressable>
+  );
+}
+
+/** "Clear · View details (2)", right above the list while something is ticked. */
+function SelectionBar({ theme, count, onClear, onNext }: { theme: PluginTheme; count: number; onClear(): void; onNext(): void }) {
+  const { t } = useTranslation(messages);
+  const c = theme.colors;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 12, marginTop: -8, marginBottom: 12 }}>
+      <Pressable accessibilityRole="button" onPress={onClear}>
+        <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{t("clear")}</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" onPress={onNext} style={{ backgroundColor: c.accent, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 }}>
+        <Text style={{ color: c.surface0, fontSize: 13, fontWeight: "600" }}>{t("next", { count })}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** The Explorer tab: every service's Datadog health, or one or more services in detail. */
 export function HealthPanel({ theme, workspaceId }: PluginWorkspacePanelProps) {
   useMinuteTick();
   const { t } = useTranslation(messages);
   const overview = useOverview();
+  const settings = useSettings(settingsDefinition);
+  const order = settings.status === "ready" ? settings.values.projectOrder : [];
+  const saveOrder = (projectOrder: string[]) =>
+    settings.status === "ready" ? settings.save({ ...settings.values, projectOrder }, settings.revision) : Promise.resolve(false);
   const workspaceKeys = useProjectKeys(workspaceId);
-  // undefined: not chosen yet, so the workspace's own project when it has a row; null: All.
-  const [choice, setChoice] = useState<string | null | undefined>(undefined);
+  // undefined: not chosen yet, so the workspace's own project when it has a row; []: All.
+  const [choice, setChoice] = useState<readonly string[] | undefined>(undefined);
+  // Rows ticked in the list, shown together once "Next" is pressed.
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const rows = overview.data?.rows ?? [];
-  const selected = choice !== undefined ? choice : (workspaceKeys.find((key) => rows.some((row) => row.key === key)) ?? null);
+  const own = workspaceKeys.find((key) => rows.some((row) => row.key === key));
+  // Ticked services still listed, in the order of the production list.
+  const listed = arrange(rows.filter((row) => row.production).map((row) => row.key), order);
+  const chosen = [...listed.pinned, ...listed.others].filter((key) => checked.has(key));
+  const selected = choice ?? (own ? [own] : []);
   const refresh = useForceRefresh(selected);
   const c = theme.colors;
   const data = overview.data;
   const error = refresh.error ?? overview.error;
+
+  const show = (keys: readonly string[]) => {
+    setChoice(keys);
+    setChecked(new Set());
+  };
+  const toggle = (key: string) =>
+    setChecked((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const listing = selected.length === 0;
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} contentContainerStyle={{ padding: 16 }}>
@@ -119,15 +183,24 @@ export function HealthPanel({ theme, workspaceId }: PluginWorkspacePanelProps) {
       {error && !data ? <Text style={{ color: c.statusWarning, fontSize: 12, marginBottom: 12 }}>{t("failed", { error: errorText(error) })}</Text> : null}
       {data ? (
         <>
-          <ProjectPicker theme={theme} rows={rows} selected={selected} onSelect={setChoice} />
-          {selected !== null ? (
-            <Detail theme={theme} selected={selected} />
+          {listing ? null : <BackLink theme={theme} onPress={() => show([])} />}
+          <ProjectPicker key={selected.join("\u0000")} theme={theme} rows={rows} selected={selected} onSelect={(key) => show(key === null ? [] : [key])} />
+          {!listing ? (
+            selected.map((key, index) => (
+              <View key={key} style={index ? { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 16, marginTop: 8 } : undefined}>
+                {selected.length > 1 ? <SectionTitle theme={theme} name={key} row={rows.find((row) => row.key === key)} /> : null}
+                <Detail theme={theme} selected={key} />
+              </View>
+            ))
           ) : data.rows.length === 0 && data.errors.length ? (
             // Nothing could be read: the cause, not an empty list.
             <Text style={{ color: c.statusWarning, fontSize: 12 }}>{t("failed", { error: groupErrors(data.errors) })}</Text>
           ) : (
             <>
-              <OverviewView theme={theme} overview={data} onSelect={setChoice} />
+              {chosen.length > 0 ? (
+                <SelectionBar theme={theme} count={chosen.length} onClear={() => setChecked(new Set())} onNext={() => show(chosen)} />
+              ) : null}
+              <OverviewView theme={theme} overview={data} onSelect={(key) => show([key])} selection={{ checked, onToggle: toggle }} order={order} onSaveOrder={saveOrder} />
               {data.errors.length ? <Text style={{ color: c.statusWarning, fontSize: 12 }}>{t("partial", { errors: groupErrors(data.errors) })}</Text> : null}
             </>
           )}

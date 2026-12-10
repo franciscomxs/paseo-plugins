@@ -1,6 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { overviewRpc, reportRpc } from "./shared/rpc";
-import { defaultSettings, settingsDefinition, type Settings } from "./shared/settings";
+import { defaultSettings, onReadsChange, settingsDefinition } from "./shared/settings";
 import { Health } from "./server/health";
 import { createPup, resolveOrg } from "./server/pup";
 
@@ -9,9 +9,9 @@ export default function contribute(server: PluginServerContext) {
   const health = new Health(defaultSettings, createPup(""));
   // Each change waits for the previous one, so a slow `pup auth list` never applies stale settings.
   let ready: Promise<void> = Promise.resolve();
-  const apply = (values: Settings) => {
+  const apply = onReadsChange((values) => {
     ready = ready.then(async () => health.configure(values, createPup(await resolveOrg(values.org))));
-  };
+  });
   void settings
     .read()
     .then((read) => apply(read.status === "ready" ? read.values : defaultSettings))

@@ -12,12 +12,30 @@ export const settingsDefinition = defineSettings({
     serviceMap: z.array(z.string()).default([]),
     /** Minutes between checks while the tab is open. */
     refreshMinutes: z.number().int().min(1).max(1440).default(5),
+    /** Order of the production list; services before "---" are the ones you follow. */
+    projectOrder: z.array(z.string()).default([]),
   }),
 });
 
 export type Settings = z.output<typeof settingsDefinition.schema>;
 
 export const defaultSettings: Settings = settingsDefinition.schema.parse({});
+
+/** Every setting but the list order decides what is read from Datadog. */
+export function readsKey({ projectOrder: _order, ...reads }: Settings): string {
+  return JSON.stringify(reads);
+}
+
+/** Wraps `apply` so it runs only when the Datadog reads change: reordering the list keeps the cache. */
+export function onReadsChange(apply: (settings: Settings) => void): (settings: Settings) => void {
+  let last: string | null = null;
+  return (settings) => {
+    const key = readsKey(settings);
+    if (key === last) return;
+    last = key;
+    apply(settings);
+  };
+}
 
 /** The Datadog service names of a Paseo project: its line in the map, or the project name. */
 export function servicesFor(project: string, serviceMap: readonly string[]): string[] {

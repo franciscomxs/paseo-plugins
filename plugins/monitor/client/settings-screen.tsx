@@ -32,7 +32,8 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
 
   async function save() {
     if (settings.status !== "ready") return;
-    if (await settings.save(values, settings.revision)) {
+    // The list order is set from the tab: keep the saved one, not the one from when the draft began.
+    if (await settings.save({ ...values, projectOrder: settings.values.projectOrder }, settings.revision)) {
       setDraft(null);
       setMapText(null);
       setSaved(true);

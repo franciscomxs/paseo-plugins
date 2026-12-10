@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { SEPARATOR, arrange, dropTarget, moveTo } from "../shared/order";
 import {
   NO_SERVICE,
   buildRows,
@@ -16,7 +17,7 @@ import {
   sortMonitors,
   stateOf,
 } from "../shared/health";
-import { defaultSettings, invalidMapLines, servicesFor } from "../shared/settings";
+import { defaultSettings, invalidMapLines, onReadsChange, readsKey, servicesFor } from "../shared/settings";
 import { countsByService, timeseries, toMonitor, toMonitors, totalCount } from "../server/datadog";
 import { DEFAULT_SITE, Health } from "../server/health";
 import { overviewSchema, reportSchema } from "../shared/rpc";
@@ -318,4 +319,52 @@ test("the cool-down ends and pup is called again", async () => {
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.deepEqual(await pup(["b"]), []);
   assert.equal(runs, 2);
+});
+
+test("the saved order puts followed services first and folds the rest, new ones alphabetically", () => {
+  const keys = ["search", "billing", "checkout", "notifier"];
+  assert.deepEqual(arrange(keys, []), { pinned: [], others: ["billing", "checkout", "notifier", "search"] });
+  assert.deepEqual(arrange(keys, ["checkout", "gone", SEPARATOR, "search"]), { pinned: ["checkout"], others: ["search", "billing", "notifier"] });
+  assert.deepEqual(arrange(keys, ["notifier", "billing"]), { pinned: ["notifier", "billing"], others: ["checkout", "search"] });
+});
+
+test("moving a service or the separator keeps saved services that have no data right now", () => {
+  const keys = ["billing", "checkout", "search"];
+  assert.deepEqual(moveTo(keys, [], "search", SEPARATOR), ["search", SEPARATOR, "billing", "checkout"]);
+  assert.deepEqual(moveTo(keys, ["search", SEPARATOR], SEPARATOR, null), ["search", "billing", "checkout", SEPARATOR]);
+  assert.deepEqual(moveTo(["billing"], ["gone", SEPARATOR], "billing", "gone"), ["billing", "gone", SEPARATOR]);
+});
+
+test("a dropped line lands before the line it moved to, or at the end", () => {
+  const shown = ["checkout", SEPARATOR, "billing", "search"];
+  assert.equal(dropTarget(shown, "search", -3, null), "checkout");
+  assert.equal(dropTarget(shown, "checkout", 1, null), "billing");
+  assert.equal(dropTarget(shown, "checkout", 9, null), null);
+  assert.equal(dropTarget(["checkout", SEPARATOR], "checkout", 1, "billing"), "billing");
+  assert.equal(dropTarget(shown, "billing", -9, null), "checkout");
+});
+
+test("only settings that change what is read from Datadog clear the cache", () => {
+  const base = { ...defaultSettings, serviceMap: ["checkout = checkout-api"] };
+  assert.equal(readsKey(base), readsKey({ ...base, projectOrder: ["checkout", SEPARATOR] }));
+  assert.notEqual(readsKey(base), readsKey({ ...base, org: "acme" }));
+  assert.notEqual(readsKey(base), readsKey({ ...base, refreshMinutes: 10 }));
+});
+
+test("onReadsChange skips reorders and repeats", () => {
+  const base = { ...defaultSettings };
+  const seen: string[] = [];
+  const apply = onReadsChange((settings) => seen.push(settings.org));
+  apply(base);
+  apply({ ...base, projectOrder: ["checkout", SEPARATOR] });
+  apply({ ...base, org: "acme" });
+  apply({ ...base, org: "acme" });
+  assert.deepEqual(seen, [base.org, "acme"]);
+});
+
+test("dropTarget and moveTo handle the separator", () => {
+  // Folded: dropping past the separator lands before the first hidden service.
+  assert.equal(dropTarget(["a", SEPARATOR], "a", 1, "b"), "b");
+  // No separator saved yet: moving it puts it where asked.
+  assert.deepEqual(moveTo(["a", "b"], [], SEPARATOR, "b"), ["a", SEPARATOR, "b"]);
 });

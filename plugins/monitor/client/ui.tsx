@@ -49,3 +49,29 @@ export function Block({ theme, title, link, children }: { theme: PluginTheme; ti
     </View>
   );
 }
+
+/** A fixed-size checkbox; only its colors change, so toggling never shifts the layout. */
+export function Checkbox({ theme, checked, label, onToggle }: { theme: PluginTheme; checked: boolean; label: string; onToggle(): void }) {
+  const c = theme.colors;
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={label}
+      accessibilityState={{ checked }}
+      hitSlop={8}
+      onPress={onToggle}
+      style={{
+        width: 16,
+        height: 16,
+        borderRadius: 4,
+        borderWidth: 1,
+        borderColor: checked ? c.accent : c.foregroundMuted,
+        backgroundColor: checked ? c.accent : "transparent",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Icon name="Check" size={12} color={checked ? c.surface0 : "transparent"} />
+    </Pressable>
+  );
+}

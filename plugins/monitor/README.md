@@ -15,8 +15,11 @@ chat, with what needs attention first, so an alert never waits unnoticed while y
     - **Needs attention:** highlighted cards for services with an unmuted monitor in Alert or Warn,
       or error logs in the last hour at least twice the same hour yesterday (and at least 20).
       Each card shows the counts and the most severe monitor.
-    - **Production · no alerts:** the other production services with their errors per hour.
-  - **One project:** its status, its monitors that are not OK (most severe first, muted last) with
+    - **Production:** every production service, in alert or not, with its errors per hour. Drag a
+      line by its grip to order the list; drag the **Others** separator below the services you
+      follow, and the rest folds under it. The order is saved in the plugin settings.
+    - Tick several services and press **View details** to see them one under the other.
+  - **One project** (or several, one section each), with **‹ All** to go back in one click: its status, its monitors that are not OK (most severe first, muted last) with
     state and age, and its error logs: last hour, same hour yesterday, the change, and one bar per
     hour for the last 24 hours. Counts only; log text is never read.
   - Links to Datadog for each monitor, the monitor list and the error logs.
@@ -78,7 +81,8 @@ Settings → Plugins → DD Monitor (cog):
 | Services per project | empty | `project = service, service` per line, for projects whose name is not their service. Invalid lines are ignored and flagged. |
 | Check every (minutes) | `5` | How often the tab asks again (1 to 1440). |
 
-Settings are stored on the daemon.
+Settings are stored on the daemon. The order of the production list is stored there too, set by
+dragging in the tab; changing it does not read Datadog again.
 
 ## How it works and what data it touches
 
@@ -126,6 +130,7 @@ Layout:
 | `shared/rpc.ts` | both | Overview and report schemas, RPC contracts |
 | `shared/health.ts` | both | Grouping, environment conventions, state and priority rules |
 | `shared/settings.ts` | both | Settings schema and the services-per-project map |
+| `shared/order.ts` | both | Saved list order, the Others separator and where a dragged line lands |
 | `server/pup.ts` | daemon | `pup` runner: one call at a time, timeout, cool-down, readable errors |
 | `server/datadog.ts` | daemon | Parsing of pup's monitor and log answers |
 | `server/health.ts` | daemon | Cached health reader behind the RPCs |
