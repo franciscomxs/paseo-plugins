@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import type { AgentToolContext, AgentToolDefinition } from "@getpaseo/plugin/server";
-import { ITEMS_KEY, MAX_DECISIONS, MAX_UPDATES, answerMessage, readItems, type Decision, type Item, type Update } from "../shared/items";
+import { ITEMS_KEY, MAX_DECISIONS, MAX_UPDATES, answerMessage, cancelMessage, decisionQueue, readItems, type Decision, type Item, type Update } from "../shared/items";
 import { compilePatterns, invalidPatterns, isStillWorkingNotice } from "../shared/settings";
 import { PRS_KEY, STALE_AFTER_MS, addDiscovered, groupPrs, isStale, openGroup, linkWorkspaces, mergePrs, parsePrRef, parseRemote, readPrs, type TrackedPr } from "../shared/pull-requests";
 import { fetchPullRequest, findPullRequest, toSnapshot, type RawPullRequest } from "../server/github";
@@ -79,6 +79,9 @@ test("only the newest updates are kept", () => {
 test("the answer message carries the decision id", () => {
   const decision = { id: "d-1", question: "Q?" } as Decision;
   assert.equal(answerMessage(decision, "Yes"), "[Decision d-1] Q?\nAnswer: Yes");
+  const cancelled = cancelMessage(decision);
+  assert.match(cancelled, /^\[Decision d-1\] Q\?\nCancelled: /);
+  for (const part of ["Do not act on any option", "clarify the topic", "postpone the decision", "ask again"]) assert.ok(cancelled.includes(part), part);
 });
 
 test("the store serializes writes per agent so none is lost", async () => {
@@ -431,4 +434,15 @@ test("PRs group by status in display order, empty groups left out", () => {
   assert.equal(openGroup(["merged", "open"], "merged"), "merged");
   assert.equal(openGroup(["merged", "draft"], "closed"), "merged");
   assert.equal(openGroup([], null), undefined);
+});
+
+test("decision queue: oldest open, handled ones leave, a chosen one opens", () => {
+  const list = [{ key: "a" }, { key: "b" }, { key: "c" }];
+  assert.deepEqual(decisionQueue(list, new Set(), null), { pending: list, open: "a" });
+  // Sent but not yet removed: it leaves the queue and the next opens.
+  assert.equal(decisionQueue(list, new Set(["a"]), null).open, "b");
+  assert.equal(decisionQueue(list, new Set(), "c").open, "c");
+  // A chosen decision that is gone falls back to the oldest pending.
+  assert.equal(decisionQueue(list, new Set(["c"]), "c").open, "a");
+  assert.deepEqual(decisionQueue([], new Set(), null), { pending: [], open: null });
 });

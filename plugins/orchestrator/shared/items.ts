@@ -61,3 +61,17 @@ export const answerPrefix = (id: string) => `[Decision ${id}]`;
 /** Formats the user's answer as the message the orchestrator agent receives. */
 export const answerMessage = (decision: Decision, answer: string) =>
   `${answerPrefix(decision.id)} ${decision.question}\nAnswer: ${answer}`;
+
+/**
+ * The decision queue: decisions already sent from this screen leave it right away, so a failed
+ * removal never holds the next ones back. The chosen one is open, else the oldest.
+ */
+export function decisionQueue<T extends { key: string }>(decisions: readonly T[], handled: ReadonlySet<string>, chosen: string | null) {
+  const pending = decisions.filter((decision) => !handled.has(decision.key));
+  const open = pending.some((decision) => decision.key === chosen) ? chosen : (pending[0]?.key ?? null);
+  return { pending, open };
+}
+
+/** The message the agent receives when the user cancels a decision that is not ready to be made. */
+export const cancelMessage = (decision: Decision) =>
+  `${answerPrefix(decision.id)} ${decision.question}\nCancelled: the topic is not clear enough to decide yet. Do not act on any option. Ask the agent that raised it (or work it out yourself, if it is yours) to clarify the topic, postpone the decision until it is better defined, then ask again with the clearer context.`;

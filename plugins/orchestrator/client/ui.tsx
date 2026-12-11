@@ -7,12 +7,15 @@ export function Button({
   label,
   primary,
   disabled,
+  fill,
   onPress,
 }: {
   theme: PluginTheme;
   label: string;
   primary?: boolean;
   disabled?: boolean;
+  /** Shares the row's width equally with its siblings. */
+  fill?: boolean;
   onPress(): void;
 }) {
   const c = theme.colors;
@@ -29,7 +32,8 @@ export function Button({
         backgroundColor: primary ? c.accent : c.surface2,
         borderRadius: 8,
         paddingHorizontal: 10,
-        paddingVertical: 4,
+        paddingVertical: fill ? 7 : 4,
+        ...(fill ? { flex: 1, alignItems: "center" as const } : {}),
         opacity: disabled ? 0.5 : 1,
       }}
     >

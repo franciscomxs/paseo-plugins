@@ -22,7 +22,7 @@ waiting for you, and the news worth reading. Nothing waits for hours unnoticed.
     at a time, Open by default. Workspaces without a PR and background workspaces (helpers such as
     advisors or reviewers) are left out.
   - **Waiting for you:** decisions the orchestrator asked for, shown in full: the context, 2 to 4
-    options with details and trade-offs, and the recommendation. The recommended option comes first and starts selected; press **Confirm**, pick another, or write a free reply.
+    options with details and trade-offs, and the recommendation. The recommended option comes first and starts selected; press **Confirm**, pick another, write a free reply, or **Cancel** a decision that is not ready to be made (the agent is told to have the topic clarified and to ask again once it is better defined). Only the oldest decision is open; the others wait collapsed and open one by one as each is handled, or with a tap.
   - **Unread updates:** relevant news posted by the orchestrator (PR opened, review, failing CI…).
 - **Agent tools** for every agent, except agents in workspaces created by another agent: `orq_request_decision`, `orq_post_update`,
   `orq_resolve`, `orq_track_pr` and `orq_untrack_pr`.

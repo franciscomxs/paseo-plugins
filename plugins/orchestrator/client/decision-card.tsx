@@ -13,11 +13,14 @@ export function DecisionCard({
   theme,
   decision,
   onAnswer,
+  onCancel,
 }: {
   theme: PluginTheme;
   decision: Decision;
   /** Resolves true once the answer reached the agent. */
   onAnswer(answer: string): Promise<boolean>;
+  /** Drops a decision that is not ready to be made; resolves true once the agent was told. */
+  onCancel(): Promise<boolean>;
 }) {
   const { t } = useTranslation(messages);
   const c = theme.colors;
@@ -30,14 +33,17 @@ export function DecisionCard({
   const options = [...decision.options].sort((a, b) => Number(b.label === recommended) - Number(a.label === recommended));
   const [selected, setSelected] = useState<string | null>(recommended);
 
-  async function answer(text: string) {
-    if (pending || sent || !text.trim()) return;
+  async function deliver(send: () => Promise<boolean>) {
+    if (pending || sent) return;
     setPending(true);
     try {
-      setSent(await onAnswer(text.trim()));
+      setSent(await send());
     } finally {
       setPending(false);
     }
+  }
+  function answer(text: string) {
+    if (text.trim()) void deliver(() => onAnswer(text.trim()));
   }
 
   return (
@@ -96,15 +102,10 @@ export function DecisionCard({
       {sent ? (
         <Muted theme={theme}>{t("answerSent")}</Muted>
       ) : draft === null ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-          <Button
-            theme={theme}
-            label={t("confirm")}
-            primary
-            disabled={pending || selected === null}
-            onPress={() => selected && void answer(selected)}
-          />
-          <Button theme={theme} label={t("reply")} disabled={pending} onPress={() => setDraft("")} />
+        <View style={{ flexDirection: "row", gap: 6, marginTop: 4 }}>
+          <Button theme={theme} label={t("confirm")} primary fill disabled={pending || selected === null} onPress={() => selected && answer(selected)} />
+          <Button theme={theme} label={t("reply")} fill disabled={pending} onPress={() => setDraft("")} />
+          <Button theme={theme} label={t("cancel")} fill disabled={pending} onPress={() => void deliver(onCancel)} />
         </View>
       ) : (
         <View style={{ gap: 6, marginTop: 4 }}>
@@ -115,11 +116,12 @@ export function DecisionCard({
             onChangeText={setDraft}
             placeholder={t("replyPlaceholder")}
             placeholderTextColor={c.foregroundMuted}
-            style={{ color: c.foreground, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 8, minHeight: 60 }}
+            textAlignVertical="top"
+            style={{ color: c.foreground, fontSize: 13, lineHeight: 19, borderWidth: 1, borderColor: c.accent, borderRadius: 8, padding: 10, minHeight: 160 }}
           />
           <View style={{ flexDirection: "row", gap: 6 }}>
-            <Button theme={theme} label={t("send")} primary disabled={pending || !draft.trim()} onPress={() => void answer(draft)} />
-            <Button theme={theme} label={t("cancel")} disabled={pending} onPress={() => setDraft(null)} />
+            <Button theme={theme} label={t("send")} primary fill disabled={pending || !draft.trim()} onPress={() => answer(draft)} />
+            <Button theme={theme} label={t("back")} fill disabled={pending} onPress={() => setDraft(null)} />
           </View>
         </View>
       )}

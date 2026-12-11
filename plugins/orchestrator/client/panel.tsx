@@ -9,7 +9,7 @@ import {
 import { ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { answerMessage, type Decision } from "../shared/items";
+import { answerMessage, cancelMessage, decisionQueue, type Decision } from "../shared/items";
 import { mergePrs } from "../shared/pull-requests";
 import { removeItemsRpc } from "../shared/rpc";
 import { DecisionCard } from "./decision-card";
@@ -39,17 +39,26 @@ function WorkspaceItems({ theme, contents }: { theme: PluginTheme; contents: Age
   const removeItems = useRpc(removeItemsRpc);
   const owned = contents.flatMap(({ agentId, items }) => items.map((item) => ({ ...item, agentId })));
   const byTime = (a: { createdAt: string }, b: { createdAt: string }) => a.createdAt.localeCompare(b.createdAt);
-  const decisions = owned.filter((item): item is Owned<Decision> => item.kind === "decision").sort(byTime);
+  const all = owned
+    .filter((item): item is Owned<Decision> => item.kind === "decision")
+    .sort(byTime)
+    .map((decision) => ({ ...decision, key: `${decision.agentId}:${decision.id}` }));
+  // Sent from here; kept off the queue even when the panel could not remove them.
+  const [handled, setHandled] = useState<ReadonlySet<string>>(new Set());
+  const [chosen, setChosen] = useState<string | null>(null);
+  const { pending: decisions, open } = decisionQueue(all, handled, chosen);
   const updates = owned.filter((item) => item.kind === "update").sort(byTime);
   const c = theme.colors;
 
-  async function answer(decision: Owned<Decision>, text: string): Promise<boolean> {
+  /** Sends the message to the decision's agent, then takes the decision off the panel. */
+  async function deliver(decision: Owned<Decision> & { key: string }, message: string): Promise<boolean> {
     try {
-      await paseo.agents.ref(decision.agentId).send(answerMessage(decision, text));
+      await paseo.agents.ref(decision.agentId).send(message);
     } catch (error) {
       toast.error(t("sendFailed", { error: errorText(error) }));
       return false;
     }
+    setHandled((current) => new Set(current).add(decision.key));
     try {
       await removeItems({ agentId: decision.agentId, ids: [decision.id] });
     } catch (error) {
@@ -72,9 +81,27 @@ function WorkspaceItems({ theme, contents }: { theme: PluginTheme; contents: Age
     <View>
       <Section theme={theme} title={t("waiting", { count: decisions.length })} warn={decisions.length > 0}>
         {decisions.length === 0 ? <Muted theme={theme}>{t("nothingPending")}</Muted> : null}
-        {decisions.map((decision) => (
-          <DecisionCard key={`${decision.agentId}:${decision.id}`} theme={theme} decision={decision} onAnswer={(text) => answer(decision, text)} />
-        ))}
+        {/* One decision at a time: the oldest is open, the next opens once it is answered or cancelled. Tapping a collapsed one opens it, so a stuck decision never blocks the rest. */}
+        {decisions.map((decision) =>
+          decision.key === open ? (
+            <DecisionCard
+              key={decision.key}
+              theme={theme}
+              decision={decision}
+              onAnswer={(text) => deliver(decision, answerMessage(decision, text))}
+              onCancel={() => deliver(decision, cancelMessage(decision))}
+            />
+          ) : (
+            <Pressable key={decision.key} accessibilityRole="button" onPress={() => setChosen(decision.key)}>
+              <Card theme={theme}>
+                <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontWeight: "600" }}>
+                  {decision.question}
+                </Text>
+                <Muted theme={theme}>{[decision.scope, t("waitingFor", { age: elapsed(decision.createdAt) })].filter(Boolean).join(" · ")}</Muted>
+              </Card>
+            </Pressable>
+          ),
+        )}
       </Section>
       <Section theme={theme} title={t("updates", { count: updates.length })}>
         {updates.length === 0 ? <Muted theme={theme}>{t("nothingNew")}</Muted> : null}
