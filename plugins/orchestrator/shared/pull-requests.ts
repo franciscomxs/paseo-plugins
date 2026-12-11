@@ -107,6 +107,23 @@ export function isStale(pr: Pick<TrackedPr, "error" | "checkedAt">, now = Date.n
   return !!pr.error && (!pr.checkedAt || now - Date.parse(pr.checkedAt) > STALE_AFTER_MS);
 }
 
+/** List groups, top to bottom. Open also holds approved, commented, changes requested and not yet checked. */
+const prGroups = ["merged", "closed", "open", "draft"] as const;
+export type PrGroup = (typeof prGroups)[number];
+
+const groupOf = ({ status }: Pick<TrackedPr, "status">): PrGroup =>
+  status === "merged" || status === "closed" || status === "draft" ? status : "open";
+
+/** Non-empty groups in display order. */
+export function groupPrs<T extends Pick<TrackedPr, "status">>(prs: readonly T[]): { group: PrGroup; prs: T[] }[] {
+  return prGroups.map((group) => ({ group, prs: prs.filter((pr) => groupOf(pr) === group) })).filter((g) => g.prs.length > 0);
+}
+
+/** The group to show open: the chosen one while it exists, else Open, else the first. */
+export function openGroup(groups: readonly PrGroup[], chosen: PrGroup | null): PrGroup | undefined {
+  return [chosen, "open" as const].find((g) => g && groups.includes(g)) ?? groups[0];
+}
+
 export const prId = ({ owner, repo, number }: PrRef) => `${owner}/${repo}#${number}`;
 export const prUrl = ({ owner, repo, number }: PrRef) => `https://github.com/${owner}/${repo}/pull/${number}`;
 

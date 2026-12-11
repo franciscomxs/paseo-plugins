@@ -18,8 +18,9 @@ waiting for you, and the news worth reading. Nothing waits for hours unnoticed.
     (changes requested, unresolved comments, approved, open, draft, merged or closed) checked on
     GitHub by the plugin itself, and links to the PR and to the workspace that implements it. Under
     the title, the workspace's state, highlighted when it waits for permission or failed.
-    Workspaces with no PR yet follow, with their workspace link. Background workspaces (helpers such
-    as advisors or reviewers) are left out.
+    PRs are grouped by status (merged, closed, open, draft; empty groups hidden), with one group open
+    at a time, Open by default. Workspaces without a PR and background workspaces (helpers such as
+    advisors or reviewers) are left out.
   - **Waiting for you:** decisions the orchestrator asked for, shown in full: the context, 2 to 4
     options with details and trade-offs, and the recommendation. The recommended option comes first and starts selected; press **Confirm**, pick another, or write a free reply.
   - **Unread updates:** relevant news posted by the orchestrator (PR opened, review, failing CI…).

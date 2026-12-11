@@ -3,7 +3,7 @@ import { mock, test } from "node:test";
 import type { AgentToolContext, AgentToolDefinition } from "@getpaseo/plugin/server";
 import { ITEMS_KEY, MAX_DECISIONS, MAX_UPDATES, answerMessage, readItems, type Decision, type Item, type Update } from "../shared/items";
 import { compilePatterns, invalidPatterns, isStillWorkingNotice } from "../shared/settings";
-import { PRS_KEY, STALE_AFTER_MS, addDiscovered, isStale, linkWorkspaces, mergePrs, parsePrRef, parseRemote, readPrs, type TrackedPr } from "../shared/pull-requests";
+import { PRS_KEY, STALE_AFTER_MS, addDiscovered, groupPrs, isStale, openGroup, linkWorkspaces, mergePrs, parsePrRef, parseRemote, readPrs, type TrackedPr } from "../shared/pull-requests";
 import { fetchPullRequest, findPullRequest, toSnapshot, type RawPullRequest } from "../server/github";
 import { appendUpdate, createItemTools, validateDecision } from "../server/item-tools";
 import { ListStore, type Paseo } from "../server/list-store";
@@ -420,4 +420,15 @@ test("orq_untrack_pr removes a tracked pull request and reports unknown ones", a
   assert.notEqual((await runTool(untrack, { pr: "https://github.com/acme/api/pull/1" }, paseo)).isError, true);
   assert.deepEqual(prs().map((pr) => pr.id), ["acme/api#2"]);
   assert.equal((await runTool(untrack, { pr: "acme/api#9" }, paseo)).isError, true);
+});
+
+test("PRs group by status in display order, empty groups left out", () => {
+  const prs = [{ status: "approved" }, { status: "merged" }, {}, { status: "draft" }, { status: "comments" }, { status: "closed" }] as const;
+  const groups = groupPrs(prs);
+  assert.deepEqual(groups.map((g) => [g.group, g.prs.length]), [["merged", 1], ["closed", 1], ["open", 3], ["draft", 1]]);
+  assert.deepEqual(groupPrs([{ status: "draft" }]).map((g) => g.group), ["draft"]);
+  assert.equal(openGroup(["merged", "open"], null), "open");
+  assert.equal(openGroup(["merged", "open"], "merged"), "merged");
+  assert.equal(openGroup(["merged", "draft"], "closed"), "merged");
+  assert.equal(openGroup([], null), undefined);
 });

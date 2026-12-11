@@ -38,7 +38,6 @@ export const messages = defineTranslations({
         failed: "Check failed",
         stale: "Status may be out of date; the last GitHub check failed: {{error}}",
         workspace: "Workspace",
-        noPrYet: "No pull request yet",
         checkFailed: "GitHub check failed: {{error}}",
       },
       settings: {
@@ -90,7 +89,6 @@ export const messages = defineTranslations({
         failed: "Falha na consulta",
         stale: "O status pode estar desatualizado; a última consulta ao GitHub falhou: {{error}}",
         workspace: "Workspace",
-        noPrYet: "Ainda sem PR",
         checkFailed: "Falha ao consultar o GitHub: {{error}}",
       },
       settings: {

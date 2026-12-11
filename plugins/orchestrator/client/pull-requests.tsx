@@ -9,9 +9,9 @@ import {
   useWorkspaces,
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { isStale, linkWorkspaces, type CiState, type PrStatus, type TrackedPr } from "../shared/pull-requests";
+import { groupPrs, isStale, linkWorkspaces, openGroup, type CiState, type PrGroup, type PrStatus, type TrackedPr } from "../shared/pull-requests";
 import { refreshPrsRpc } from "../shared/rpc";
 import { elapsed } from "./format";
 import { messages } from "./i18n";
@@ -74,10 +74,10 @@ function Tag({ label, color, icon, onPress }: { label: string; color: string; ic
 }
 
 /** One row: CI icon, then title, subtitle and a line of tags and links, so it fits a narrow Explorer. */
-function Row({ theme, first, icon, title, subtitle, children }: { theme: PluginTheme; first: boolean; icon: { name: string; color: string }; title: ReactNode; subtitle: ReactNode; children: ReactNode }) {
+function Row({ theme, icon, title, subtitle, children }: { theme: PluginTheme; icon: { name: string; color: string }; title: ReactNode; subtitle: ReactNode; children: ReactNode }) {
   const c = theme.colors;
   return (
-    <View style={{ flexDirection: "row", gap: 8, paddingVertical: 8, borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
+    <View style={{ flexDirection: "row", gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: c.border }}>
       <View style={{ paddingTop: 2 }}>
         <Icon name={icon.name} size={14} color={icon.color} />
       </View>
@@ -92,13 +92,13 @@ function Row({ theme, first, icon, title, subtitle, children }: { theme: PluginT
   );
 }
 
-/** "lead · status age" of a workspace, highlighted when it waits on someone. Lead defaults to its name. */
-function WorkspaceLine({ theme, workspaceRef, lead }: { theme: PluginTheme; workspaceRef: WorkspaceRef; lead?: string }) {
+/** "name · status age" of a workspace, highlighted when it waits on someone. */
+function WorkspaceLine({ theme, workspaceRef }: { theme: PluginTheme; workspaceRef: WorkspaceRef }) {
   const c = theme.colors;
   const workspace = useWorkspace(workspaceRef, (w) => ({ name: w.name, status: w.status, label: w.indicatorLabel, since: w.statusEnteredAt }));
   if (!workspace) return null;
   const color = workspace.status === "failed" ? c.statusDanger : STUCK.has(workspace.status) ? c.statusWarning : c.foregroundMuted;
-  const parts = [lead ?? workspace.name, `${workspace.label ?? workspace.status} ${elapsed(workspace.since)}`.trim()];
+  const parts = [workspace.name, `${workspace.label ?? workspace.status} ${elapsed(workspace.since)}`.trim()];
   return (
     <Text numberOfLines={2} style={{ fontSize: 11, color, marginTop: 2 }}>
       {parts.join(" · ")}
@@ -106,7 +106,7 @@ function WorkspaceLine({ theme, workspaceRef, lead }: { theme: PluginTheme; work
   );
 }
 
-function PrRow({ theme, pr, first, workspace, navigation }: { theme: PluginTheme; pr: TrackedPr; first: boolean; workspace: WorkspaceRef | undefined; navigation: Navigation }) {
+function PrRow({ theme, pr, workspace, navigation }: { theme: PluginTheme; pr: TrackedPr; workspace: WorkspaceRef | undefined; navigation: Navigation }) {
   const { t } = useTranslation(messages);
   const c = theme.colors;
   const status =
@@ -119,7 +119,6 @@ function PrRow({ theme, pr, first, workspace, navigation }: { theme: PluginTheme
   return (
     <Row
       theme={theme}
-      first={first}
       icon={ciIcon(pr.ci, c)}
       title={
         <>
@@ -139,32 +138,34 @@ function PrRow({ theme, pr, first, workspace, navigation }: { theme: PluginTheme
       <Tag label={status} color={pr.error && !pr.status ? c.statusWarning : statusColor(pr.status, c)} />
       <Tag label="PR" icon="ExternalLink" color={c.accent} onPress={() => void openExternalUrl(pr.url)} />
       {workspace ? (
-        <Tag label={t("pr.workspace")} icon="PanelLeft" color={c.foreground} onPress={() => navigation?.openWorkspace({ workspaceId: workspace.id })} />
+        <Tag label={t("pr.workspace")} icon="PanelLeft" color={c.foregroundMuted} onPress={() => navigation?.openWorkspace({ workspaceId: workspace.id })} />
       ) : null}
     </Row>
   );
 }
 
-function WorkspaceRow({ theme, workspaceRef, first, navigation }: { theme: PluginTheme; workspaceRef: WorkspaceRef; first: boolean; navigation: Navigation }) {
+/** Collapsible group header: chevron, status dot, name and count. */
+function GroupHeader({ theme, group, count, open, first, onPress }: { theme: PluginTheme; group: PrGroup; count: number; open: boolean; first: boolean; onPress(): void }) {
   const { t } = useTranslation(messages);
   const c = theme.colors;
-  const name = useWorkspace(workspaceRef, (w) => w.name);
   return (
-    <Row
-      theme={theme}
-      first={first}
-      icon={{ name: "Minus", color: c.foregroundMuted }}
-      title={<Text style={{ color: c.foreground }}>{name ?? ""}</Text>}
-      subtitle={<WorkspaceLine theme={theme} workspaceRef={workspaceRef} lead={t("pr.noPrYet")} />}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      onPress={onPress}
+      style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 9, borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}
     >
-      <Tag label={t("pr.workspace")} icon="PanelLeft" color={c.foreground} onPress={() => navigation?.openWorkspace({ workspaceId: workspaceRef.id })} />
-    </Row>
+      <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={c.foregroundMuted} />
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: statusColor(group, c) }} />
+      <Text style={{ fontSize: 13, fontWeight: "600", color: open ? c.foreground : c.foregroundMuted }}>{t(`pr.${group}`)}</Text>
+      <Text style={{ fontSize: 13, color: c.foregroundMuted }}>{count}</Text>
+    </Pressable>
   );
 }
 
 /**
  * The pinned list: one row per pull request of the workspace, with links to the PR and to the
- * workspace that implements it, then the child workspaces that have no pull request yet.
+ * workspace that implements it, grouped by status with one group open at a time.
  */
 export function PullRequests({
   theme,
@@ -193,9 +194,10 @@ export function PullRequests({
   const children = byBranch.flatMap((group) => group.items.map((ref) => ({ ref, id: ref.id, branch: group.key === NO_BRANCH ? null : group.key })));
   const refs = new Map([...named, ...children.map((child) => child.ref)].map((ref) => [ref.id, ref]));
   const links = linkWorkspaces(prs, children, new Set(refs.keys()));
-  const linked = new Set(links.values());
-  const withoutPr = children.filter((child) => !linked.has(child.id)).map((child) => child.ref);
   const c = theme.colors;
+  const groups = groupPrs(prs);
+  const [chosen, setChosen] = useState<PrGroup | null>(null);
+  const shown = openGroup(groups.map((g) => g.group), chosen);
   const workspaceIds = children.map((child) => child.id).join(",");
 
   const agents = agentIds.join(",");
@@ -211,15 +213,17 @@ export function PullRequests({
     });
   }, [agents, workspaceIds]);
 
-  if (prs.length === 0 && withoutPr.length === 0) return null;
+  if (prs.length === 0) return null;
   return (
     <Section theme={theme} title={t("pr.title", { count: prs.length })}>
       <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, backgroundColor: c.surface1, paddingHorizontal: 10 }}>
-        {prs.map((pr, index) => (
-          <PrRow key={pr.id} theme={theme} pr={pr} first={index === 0} workspace={refs.get(links.get(pr.id) ?? "")} navigation={navigation} />
-        ))}
-        {withoutPr.map((ref, index) => (
-          <WorkspaceRow key={ref.key} theme={theme} workspaceRef={ref} first={prs.length + index === 0} navigation={navigation} />
+        {groups.map(({ group, prs: items }, index) => (
+          <View key={group}>
+            <GroupHeader theme={theme} group={group} count={items.length} open={group === shown} first={index === 0} onPress={() => setChosen(group)} />
+            {group === shown
+              ? items.map((pr) => <PrRow key={pr.id} theme={theme} pr={pr} workspace={refs.get(links.get(pr.id) ?? "")} navigation={navigation} />)
+              : null}
+          </View>
         ))}
       </View>
     </Section>
