@@ -2,26 +2,27 @@ import { defineAgentTool, type AgentToolResult } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import {
   MAX_DECISIONS,
-  MAX_UPDATES,
   answerPrefix,
   optionSchema,
   recommendationSchema,
+  statusFields,
+  withStatus,
   type Decision,
   type Item,
-  type Update,
+  type Status,
 } from "../shared/items";
 import type { ListStore } from "./list-store";
 
 /** Short, readable id; the timestamp part keeps it unique within one agent. */
-const newId = (prefix: "d" | "u") =>
-  `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
+const newId = () =>
+  `d-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
 
 const scope = z.string().trim().max(120).optional().describe('Where it applies, e.g. "PROJ-123 · api #42".');
 
-const listItems = (items: Item[]) =>
-  items.length
-    ? items.map((item) => `${item.id} (${item.kind}): ${item.kind === "decision" ? item.question : item.text}`).join("\n")
-    : "no open items";
+const listDecisions = (items: Item[]) => {
+  const decisions = items.filter((item) => item.kind === "decision");
+  return decisions.length ? decisions.map((item) => `${item.id}: ${item.question}`).join("\n") : "no open decisions";
+};
 
 /** Returns an error message, or null when the decision is consistent. */
 export function validateDecision(options: Decision["options"], recommended: string): string | null {
@@ -29,14 +30,6 @@ export function validateDecision(options: Decision["options"], recommended: stri
   if (new Set(labels).size !== labels.length) return "option labels must be unique";
   if (!labels.includes(recommended)) return `recommendation.option must be one of: ${labels.join(", ")}`;
   return null;
-}
-
-/** Keeps the newest MAX_UPDATES updates, dropping the oldest first. */
-export function appendUpdate(items: Item[], update: Update): Item[] {
-  const updates = items.filter((item) => item.kind === "update");
-  const overflow = updates.length + 1 - MAX_UPDATES;
-  const dropped = new Set(updates.slice(0, Math.max(0, overflow)).map((item) => item.id));
-  return [...items.filter((item) => !dropped.has(item.id)), update];
 }
 
 export function createItemTools(store: ListStore<Item>) {
@@ -58,7 +51,7 @@ export function createItemTools(store: ListStore<Item>) {
     async execute(input, { agent, paseo }) {
       const invalid = validateDecision(input.options, input.recommendation.option);
       if (invalid) return { text: invalid, isError: true };
-      const decision: Decision = { id: newId("d"), kind: "decision", ...input, createdAt: new Date().toISOString() };
+      const decision: Decision = { id: newId(), kind: "decision", ...input, createdAt: new Date().toISOString() };
       const added = await store.mutate(paseo, agent.id, (items) => {
         const open = items.filter((item) => item.kind === "decision").length;
         return open >= MAX_DECISIONS ? { entries: null, result: false } : { entries: [...items, decision], result: true };
@@ -68,36 +61,36 @@ export function createItemTools(store: ListStore<Item>) {
     },
   });
 
-  const postUpdate = defineAgentTool({
-    name: "orq_post_update",
-    title: "Post an update",
+  const setStatus = defineAgentTool({
+    name: "orq_set_status",
+    title: "Set the progress summary",
     description:
-      "Posts to the orchestrator panel something relevant the user should see that needs no decision: PR opened or merged, new review, failing CI, conflict, workspace finished. " +
-      `Never use it for checks with nothing new. Only the latest ${MAX_UPDATES} updates are kept. Write in the user's language.`,
-    input: z.object({
-      text: z.string().trim().min(1).max(300).describe("One short sentence."),
-      scope,
-    }),
+      "Rewrites the short progress summary shown in the orchestrator panel: what is done, what is in progress, what comes next and what is blocked. " +
+      "Each call replaces the previous summary, so write the whole picture, not only the latest event. " +
+      "Call it when something changes (a PR opened, merged or reviewed, failing CI, a conflict, a blocker, work finished); never when nothing changed. " +
+      "One short line per field. Blocked names the blocker briefly (e.g. \"web #902 CI\") without repeating the review or CI details the PR list already shows. Write in the user's language.",
+    input: z.object(statusFields),
     async execute(input, { agent, paseo }) {
-      const update: Update = { id: newId("u"), kind: "update", ...input, createdAt: new Date().toISOString() };
-      await store.mutate(paseo, agent.id, (items) => ({ entries: appendUpdate(items, update), result: null }));
-      return { text: `Update ${update.id} posted.` };
+      const status: Status = { id: "status", kind: "status", ...input, updatedAt: new Date().toISOString() };
+      await store.mutate(paseo, agent.id, (items) => ({ entries: withStatus(items, status), result: null }));
+      return { text: "Progress summary updated." };
     },
   });
 
   const resolve = defineAgentTool({
     name: "orq_resolve",
     title: "Resolve a panel item",
-    description: "Removes from the panel a decision or update already resolved outside it, e.g. when the user answered directly in chat.",
+    description: "Removes from the panel a decision already resolved outside it, e.g. when the user answered directly in chat.",
     input: z.object({ id: z.string().min(1) }),
     async execute({ id }, { agent, paseo }) {
       return store.mutate<AgentToolResult>(paseo, agent.id, (items) => {
-        const rest = items.filter((item) => item.id !== id);
-        if (rest.length < items.length) return { entries: rest, result: { text: `Item ${id} resolved.` } };
-        return { entries: null, result: { text: `Item ${id} not found. Open items:\n${listItems(items)}`, isError: true } };
+        // Only decisions: the progress summary is rewritten with orq_set_status, never resolved.
+        const rest = items.filter((item) => item.kind !== "decision" || item.id !== id);
+        if (rest.length < items.length) return { entries: rest, result: { text: `Decision ${id} resolved.` } };
+        return { entries: null, result: { text: `Decision ${id} not found. Open decisions:\n${listDecisions(items)}`, isError: true } };
       });
     },
   });
 
-  return [requestDecision, postUpdate, resolve];
+  return [requestDecision, setStatus, resolve];
 }

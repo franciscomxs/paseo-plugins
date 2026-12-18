@@ -12,6 +12,8 @@ export const settingsDefinition = defineSettings({
     hiddenMessagePatterns: z.array(z.string()).default([]),
     /** Minutes between GitHub checks of tracked pull requests; 0 turns checks off. */
     prRefreshMinutes: z.number().int().min(0).max(1440).default(5),
+    /** Minutes after which the progress summary is highlighted as old; 0 never highlights it. */
+    statusStaleMinutes: z.number().int().min(0).max(1440).default(120),
   }),
 });
 

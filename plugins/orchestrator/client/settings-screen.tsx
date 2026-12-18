@@ -101,6 +101,17 @@ export function createSettingsScreen(onSaved: (settings: Settings) => void) {
             />
           </SettingsCard>
         </SettingsSection>
+        <SettingsSection title={t("settings.progress")}>
+          <SettingsCard>
+            <SettingsInput
+              label={t("settings.statusStale")}
+              hint={t("settings.statusStaleHint")}
+              initialValue={String(values.statusStaleMinutes)}
+              disabled={locked}
+              onChangeText={(text) => edit({ statusStaleMinutes: toMinutes(text) })}
+            />
+          </SettingsCard>
+        </SettingsSection>
         <SettingsCard>
           <SettingsAction
             label={saved ? t("settings.saved") : ""}

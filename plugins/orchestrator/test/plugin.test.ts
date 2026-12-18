@@ -1,16 +1,25 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import type { AgentToolContext, AgentToolDefinition } from "@getpaseo/plugin/server";
-import { ITEMS_KEY, MAX_DECISIONS, MAX_UPDATES, answerMessage, cancelMessage, decisionQueue, readItems, type Decision, type Item, type Update } from "../shared/items";
+import { ITEMS_KEY, MAX_DECISIONS, answerMessage, cancelMessage, decisionQueue, isStatusStale, latestStatus, readItems, withStatus, type Decision, type Item, type Status } from "../shared/items";
 import { compilePatterns, invalidPatterns, isStillWorkingNotice } from "../shared/settings";
 import { PRS_KEY, STALE_AFTER_MS, addDiscovered, groupPrs, isStale, openGroup, toggleGroup, linkWorkspaces, mergePrs, parsePrRef, parseRemote, readPrs, type TrackedPr } from "../shared/pull-requests";
 import { fetchPullRequest, findPullRequest, toSnapshot, type RawPullRequest } from "../server/github";
-import { appendUpdate, createItemTools, validateDecision } from "../server/item-tools";
+import { createItemTools, validateDecision } from "../server/item-tools";
 import { ListStore, type Paseo } from "../server/list-store";
 import { PrMonitor, applyCheck } from "../server/pr-monitor";
 import { createPrTools } from "../server/pr-tools";
 
-const update = (id: string): Update => ({ id, kind: "update", text: id, createdAt: "2026-01-01T00:00:00Z" });
+const status = (doing: string, updatedAt = "2026-01-01T00:00:00Z"): Status => ({ id: "status", kind: "status", done: "d", doing, updatedAt });
+const decisionItem = (id: string): Decision => ({
+  id,
+  kind: "decision",
+  question: id,
+  context: "c",
+  options: [option("A"), option("B")],
+  recommendation: { option: "A", reason: "r" },
+  createdAt: "2026-01-01T00:00:00Z",
+});
 const option = (label: string) => ({ label, details: "d", tradeoffs: "t" });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 
@@ -59,7 +68,7 @@ test("invalid patterns are skipped instead of breaking the timeline", () => {
 });
 
 test("readItems drops malformed entries", () => {
-  assert.equal(readItems([update("u-1"), { id: "x" }, "junk"]).length, 1);
+  assert.equal(readItems([status("x"), { id: "x" }, { kind: "update", id: "u-1", text: "old" }, "junk"]).length, 1);
   assert.deepEqual(readItems(undefined), []);
 });
 
@@ -69,11 +78,30 @@ test("decisions need unique labels and a recommendation among them", () => {
   assert.match(validateDecision([option("A"), option("B")], "C") ?? "", /must be one of/);
 });
 
-test("only the newest updates are kept", () => {
-  let items: Item[] = [];
-  for (let i = 0; i < MAX_UPDATES + 5; i++) items = appendUpdate(items, update(`u-${i}`));
-  assert.equal(items.length, MAX_UPDATES);
-  assert.equal(items[0]?.id, "u-5");
+test("the progress summary is replaced, never appended, and the latest one wins", () => {
+  let items: Item[] = [decisionItem("d-1")];
+  items = withStatus(items, status("first"));
+  items = withStatus(items, status("second"));
+  assert.deepEqual(items.map((item) => item.kind), ["decision", "status"]);
+  assert.equal(latestStatus([status("a", "2026-01-01T10:00:00Z"), status("b", "2026-01-01T11:00:00Z")])?.doing, "b");
+  assert.equal(latestStatus([]), undefined);
+  const now = Date.parse("2026-01-01T03:00:00Z");
+  assert.equal(isStatusStale("2026-01-01T00:00:00Z", 120, now), true);
+  assert.equal(isStatusStale("2026-01-01T02:00:00Z", 120, now), false);
+  assert.equal(isStatusStale("2026-01-01T00:00:00Z", 0, now), false);
+});
+
+test("orq_set_status keeps a single summary per agent", async () => {
+  const { paseo, items } = fakePaseo([decisionItem("d-1")]);
+  const [, setStatus] = createItemTools(new ListStore<Item>(ITEMS_KEY, readItems));
+  assert.ok(!(await runTool(setStatus, { done: "A", doing: "B" }, paseo)).isError);
+  assert.ok(!(await runTool(setStatus, { done: "A", doing: "C", blocked: "CI" }, paseo)).isError);
+  // Paseo validates the input against the tool schema: line breaks are refused before the tool runs.
+  assert.equal(setStatus?.input.safeParse({ done: "A", doing: "one\n- two" }).success, false);
+  const kept = items();
+  assert.equal(kept.length, 2);
+  const summary = kept.find((item) => item.kind === "status");
+  assert.equal(summary?.kind === "status" && summary.doing, "C");
 });
 
 test("the answer message carries the decision id", () => {
@@ -88,11 +116,11 @@ test("the store serializes writes per agent so none is lost", async () => {
   const { paseo, items } = fakePaseo();
   const store = new ListStore<Item>(ITEMS_KEY, readItems);
   await Promise.all([
-    store.mutate(paseo, "a", (list) => ({ entries: [...list, update("u-1")], result: null })),
-    store.mutate(paseo, "a", (list) => ({ entries: [...list, update("u-2")], result: null })),
-    store.remove(paseo, "a", ["u-1"]),
+    store.mutate(paseo, "a", (list) => ({ entries: [...list, decisionItem("d-1")], result: null })),
+    store.mutate(paseo, "a", (list) => ({ entries: [...list, decisionItem("d-2")], result: null })),
+    store.remove(paseo, "a", ["d-1"]),
   ]);
-  assert.deepEqual(items().map((item) => item.id), ["u-2"]);
+  assert.deepEqual(items().map((item) => item.id), ["d-2"]);
   assert.equal(await store.remove(paseo, "a", ["missing"]), 0);
 });
 
@@ -108,14 +136,16 @@ test("orq_request_decision refuses new decisions above the limit and keeps the e
   assert.equal(items().length, MAX_DECISIONS);
 });
 
-test("orq_resolve removes an item and lists the open ones for an unknown id", async () => {
-  const { paseo, items } = fakePaseo([update("u-1"), update("u-2")]);
+test("orq_resolve removes a decision, never the summary, and lists open decisions for an unknown id", async () => {
+  const { paseo, items } = fakePaseo([decisionItem("d-1"), decisionItem("d-2"), status("now")]);
   const [, , resolve] = createItemTools(new ListStore<Item>(ITEMS_KEY, readItems));
-  assert.ok(!(await runTool(resolve, { id: "u-1" }, paseo)).isError);
+  assert.ok(!(await runTool(resolve, { id: "d-1" }, paseo)).isError);
+  assert.equal((await runTool(resolve, { id: "status" }, paseo)).isError, true);
   const missing = await runTool(resolve, { id: "nope" }, paseo);
   assert.equal(missing.isError, true);
-  assert.match(missing.text ?? "", /u-2/);
-  assert.deepEqual(items().map((item) => item.id), ["u-2"]);
+  assert.match(missing.text ?? "", /d-2/);
+  assert.doesNotMatch(missing.text ?? "", /status/);
+  assert.deepEqual(items().map((item) => item.id), ["d-2", "status"]);
 });
 
 const rawPr = (patch: Partial<RawPullRequest> = {}): RawPullRequest => ({

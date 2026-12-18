@@ -1,7 +1,7 @@
 {
   "name": "paseo-plugin-orchestrator",
-  "version": "0.2.0",
-  "description": "Paseo plugin: an Explorer panel that pins the decisions and updates of orchestrator agents, plus timeline noise filters.",
+  "version": "0.3.0",
+  "description": "Paseo plugin: an Explorer panel that pins the pull requests, decisions and progress summary of orchestrator agents, plus timeline noise filters.",
   "license": "MIT",
   "private": true,
   "repository": {

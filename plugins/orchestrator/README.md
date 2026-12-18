@@ -13,7 +13,9 @@ waiting for you, and the news worth reading. Nothing waits for hours unnoticed.
 ## What it does
 
 - **Orchestrator tab** in the Explorer, next to Files and Changes, with these sections:
-  - **Pull requests:** pinned at the top, one row per PR of the orchestrator's workspaces, found
+  - **Progress:** at the top, one short summary the orchestrator rewrites as the work moves (done,
+    now, next, blocked), with its age; it turns yellow when it has not been rewritten for a while.
+  - **Pull requests:** one row per PR of the orchestrator's workspaces, found
     by each workspace's branch with no action from the agent: a CI icon, the title, one colored status
     (changes requested, unresolved comments, approved, open, draft, merged or closed) checked on
     GitHub by the plugin itself, and links to the PR and to the workspace that implements it. Under
@@ -24,8 +26,7 @@ waiting for you, and the news worth reading. Nothing waits for hours unnoticed.
     advisors or reviewers) are left out.
   - **Waiting for you:** decisions the orchestrator asked for, shown in full: the context, 2 to 4
     options with details and trade-offs, and the recommendation. The recommended option comes first and starts selected; press **Confirm**, pick another, write a free reply, or **Cancel** a decision that is not ready to be made (the agent is told to have the topic clarified and to ask again once it is better defined). Only the oldest decision is open; the others wait collapsed and open one by one as each is handled, or with a tap.
-  - **Unread updates:** relevant news posted by the orchestrator (PR opened, review, failing CI…).
-- **Agent tools** for every agent, except agents in workspaces created by another agent: `orq_request_decision`, `orq_post_update`,
+- **Agent tools** for every agent, except agents in workspaces created by another agent: `orq_request_decision`, `orq_set_status`,
   `orq_resolve`, `orq_track_pr` and `orq_untrack_pr`.
 - **Timeline filters** that hide noise in every workspace: Paseo's "Agent … ended its turn but is
   still working" notices, and any assistant message matching patterns you configure.
@@ -42,8 +43,8 @@ waiting for you, and the news worth reading. Nothing waits for hours unnoticed.
 3. When a review comment, a conflict or a plan change needs your call, the orchestrator pins it
    with `orq_request_decision`: context, options with trade-offs, and its recommendation. You
    answer from the panel.
-4. PR opened, new review, failing CI, workspace finished: the orchestrator posts it with
-   `orq_post_update`, and you mark it as read.
+4. PR opened, merged or reviewed, failing CI, a blocker: the orchestrator rewrites the progress
+   summary with `orq_set_status`, so the tab always holds one short, current picture.
 5. A workspace waiting for permission or failing is highlighted in its pull request row.
 
 The plugin does not open, review or merge pull requests: the orchestrator agent does, with its own
@@ -75,7 +76,7 @@ agent that delegated to them, which brings decisions to you.
 
 No skill or prompt is needed: along with the tools, the plugin adds short instructions to the
 orchestrator's system prompt (`server/instructions.ts`). Decisions go to the panel with context,
-options, trade-offs and a recommendation; relevant news goes to updates; routine checks and "still
+options, trade-offs and a recommendation; the progress summary is rewritten when something changes; routine checks and "still
 working" notices are not reported.
 
 Agents that were already open pick up the tools and instructions the next time Paseo reopens them, which happens
@@ -90,6 +91,7 @@ Settings → Plugins → Orchestrator panel (cog):
 | Hide "still working" notices | on | Hides Paseo's notice that a delegated agent ended its turn but keeps working. |
 | Hidden message patterns | empty | One JavaScript regular expression per line. Assistant messages that match are hidden. Invalid patterns are ignored and flagged. |
 | Check every (minutes) | `5` | How often tracked pull requests are checked on GitHub. `0` turns automatic checks off; opening the tab still checks once. |
+| Highlight as old after (minutes) | `120` | The progress summary turns yellow when the agent has not rewritten it for this long. `0` never highlights it. |
 
 Settings are stored on the daemon. Filter changes apply to messages rendered after saving; other
 devices pick them up when they reload the plugin.
@@ -99,8 +101,8 @@ devices pick them up when they reload the plugin.
 | Tool | Input | Result |
 |---|---|---|
 | `orq_request_decision` | `question`, `context`, `options` (2–4, each with `label`, `details`, `tradeoffs`), `recommendation` (`option`, `reason`), optional `scope` | Pins the decision. Labels must be unique and the recommendation must be one of them. At most 20 open decisions per agent. |
-| `orq_post_update` | `text`, optional `scope` | Adds an update. The newest 30 are kept. |
-| `orq_resolve` | `id` | Removes a decision or update resolved outside the panel. |
+| `orq_set_status` | `done`, `doing`, optional `next` and `blocked` (one line each) | Replaces the progress summary. |
+| `orq_resolve` | `id` | Removes a decision resolved outside the panel. |
 | `orq_track_pr` | `pr`: URL or `owner/repo#123`; optional `workspaceId` | Pins the pull request and checks it right away. Without `workspaceId`, the row links the orchestrator's only workspace on the PR's head branch; when several share that branch, none is linked and all stay listed. At most 20 per agent. |
 | `orq_untrack_pr` | `pr` | Removes it from the panel. |
 
@@ -138,7 +140,7 @@ offering answer buttons, even if removing it fails.
   orchestrator agent opening, a PR tool call, or the tab opening). After a daemon restart, statuses
   resume once the orchestrator is used again or you open the tab.
 - The tab is per workspace: with several agents in one orchestrator workspace, it shows the pull
-  requests, decisions and updates of all of them, and each answer goes to the agent that asked.
+  requests, decisions and the latest progress summary of all of them, and each answer goes to the agent that asked.
 - Checks go to GitHub one at a time, a PR checked in the last 2 minutes is not asked again, and a
   GitHub rate limit pauses checks for 10 minutes. The warning icon on a row means the status may be
   out of date: the last check failed and none succeeded in the past 15 minutes.

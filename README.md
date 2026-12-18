@@ -7,7 +7,7 @@ code: read the source before installing.
 ## Orchestrator panel
 
 A tab beside the chat for orchestrating an implementation across several pull requests: PR review
-and CI status, decisions waiting for you, and unread updates.
+and CI status, decisions waiting for you, and a short progress summary.
 
 ![Orchestrator panel](plugins/orchestrator/docs/images/panel.png)
 

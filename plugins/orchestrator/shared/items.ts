@@ -3,8 +3,6 @@ import { z } from "zod";
 /** Agent metadata key that holds the open panel items of one orchestrator agent. */
 export const ITEMS_KEY = "orchestrator.items";
 
-/** Most recent updates kept per agent; older ones are dropped. */
-export const MAX_UPDATES = 30;
 /** Open decisions allowed per agent; the tool refuses new ones above this. */
 export const MAX_DECISIONS = 20;
 
@@ -32,18 +30,29 @@ export const decisionSchema = z.object({
   createdAt: z.string(),
 });
 
-export const updateSchema = z.object({
-  id: z.string(),
-  kind: z.literal("update"),
-  text: z.string(),
-  scope: scopeSchema.optional(),
-  createdAt: z.string(),
+const line = (what: string) =>
+  z.string().trim().min(1).max(200).regex(/^[^\r\n]*$/, "one line, no line breaks").describe(what);
+
+/** The fields an agent writes to describe progress; each call replaces the previous status. */
+export const statusFields = {
+  done: line("What is already done, in one short line."),
+  doing: line("What is in progress now, in one short line."),
+  next: line("What comes next, in one short line.").optional(),
+  blocked: line("What is blocked or needs attention (failing CI, conflict, waiting on someone), in one short line.").optional(),
+};
+
+/** One progress summary per agent, rewritten as the work moves. */
+export const statusSchema = z.object({
+  id: z.literal("status"),
+  kind: z.literal("status"),
+  ...statusFields,
+  updatedAt: z.string(),
 });
 
-export const itemSchema = z.discriminatedUnion("kind", [decisionSchema, updateSchema]);
+export const itemSchema = z.discriminatedUnion("kind", [decisionSchema, statusSchema]);
 
 export type Decision = z.output<typeof decisionSchema>;
-export type Update = z.output<typeof updateSchema>;
+export type Status = z.output<typeof statusSchema>;
 export type Item = z.output<typeof itemSchema>;
 
 /** Tolerant read: drops malformed entries instead of failing the whole list. */
@@ -54,6 +63,17 @@ export function readItems(value: unknown): Item[] {
     return parsed.success ? [parsed.data] : [];
   });
 }
+
+/** Replaces the agent's status, keeping its decisions. */
+export const withStatus = (items: readonly Item[], status: Status): Item[] => [...items.filter((item) => item.kind !== "status"), status];
+
+/** The most recently updated status among the workspace's agents. */
+export const latestStatus = (statuses: readonly Status[]): Status | undefined =>
+  statuses.reduce<Status | undefined>((latest, status) => (!latest || status.updatedAt > latest.updatedAt ? status : latest), undefined);
+
+/** True once the status is older than `staleMinutes`; 0 never marks it stale. */
+export const isStatusStale = (updatedAt: string, staleMinutes: number, now = Date.now()) =>
+  staleMinutes > 0 && now - Date.parse(updatedAt) > staleMinutes * 60_000;
 
 /** Prefix of the message sent to the agent when the user answers from the panel. */
 export const answerPrefix = (id: string) => `[Decision ${id}]`;

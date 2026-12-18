@@ -22,7 +22,7 @@ function AgentReader({ agentRef, onChange }: { agentRef: AgentRef; onChange(cont
 
 /**
  * The content of every agent in a workspace, gathered into one list: the panel is per workspace, while
- * each agent keeps its own decisions, updates and pull requests. `readers` must be rendered.
+ * each agent keeps its own decisions, progress summary and pull requests. `readers` must be rendered.
  */
 export function useWorkspaceAgents(workspaceId: string): { agents: readonly AgentRef[]; contents: AgentContent[]; readers: ReactNode } {
   const agents = useAgents({ where: (a) => a.workspaceId === workspaceId && !a.background, orderBy: ["createdAt", "asc"] });

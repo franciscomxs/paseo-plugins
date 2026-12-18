@@ -14,6 +14,7 @@ import { mergePrs } from "../shared/pull-requests";
 import { removeItemsRpc } from "../shared/rpc";
 import { DecisionCard } from "./decision-card";
 import { PullRequests } from "./pull-requests";
+import { StatusSummary } from "./status";
 import { useWorkspaceAgents, type AgentContent } from "./workspace-agents";
 import { elapsed, errorText } from "./format";
 import { messages } from "./i18n";
@@ -31,7 +32,7 @@ function useMinuteTick() {
 
 type Owned<T> = T & { agentId: string };
 
-/** The decisions and updates of every agent in the workspace; answers go back to the agent that asked. */
+/** The decisions of every agent in the workspace; answers go back to the agent that asked. */
 function WorkspaceItems({ theme, contents }: { theme: PluginTheme; contents: AgentContent[] }) {
   const { t } = useTranslation(messages);
   const paseo = usePaseo();
@@ -47,7 +48,6 @@ function WorkspaceItems({ theme, contents }: { theme: PluginTheme; contents: Age
   const [handled, setHandled] = useState<ReadonlySet<string>>(new Set());
   const [chosen, setChosen] = useState<string | null>(null);
   const { pending: decisions, open } = decisionQueue(all, handled, chosen);
-  const updates = owned.filter((item) => item.kind === "update").sort(byTime);
   const c = theme.colors;
 
   /** Sends the message to the decision's agent, then takes the decision off the panel. */
@@ -65,16 +65,6 @@ function WorkspaceItems({ theme, contents }: { theme: PluginTheme; contents: Age
       toast.error(t("removeFailed", { error: errorText(error) }));
     }
     return true;
-  }
-
-  async function markRead() {
-    const byAgent = new Map<string, string[]>();
-    for (const update of updates) byAgent.set(update.agentId, [...(byAgent.get(update.agentId) ?? []), update.id]);
-    try {
-      await Promise.all([...byAgent].map(([agentId, ids]) => removeItems({ agentId, ids })));
-    } catch (error) {
-      toast.error(t("markReadFailed", { error: errorText(error) }));
-    }
   }
 
   return (
@@ -103,20 +93,6 @@ function WorkspaceItems({ theme, contents }: { theme: PluginTheme; contents: Age
           ),
         )}
       </Section>
-      <Section theme={theme} title={t("updates", { count: updates.length })}>
-        {updates.length === 0 ? <Muted theme={theme}>{t("nothingNew")}</Muted> : null}
-        {updates.map((update) => (
-          <Card key={`${update.agentId}:${update.id}`} theme={theme}>
-            <Text style={{ color: c.foreground }}>{update.text}</Text>
-            <Muted theme={theme}>{[update.scope, elapsed(update.createdAt)].filter(Boolean).join(" · ")}</Muted>
-          </Card>
-        ))}
-        {updates.length > 0 ? (
-          <Pressable accessibilityRole="button" onPress={() => void markRead()} style={{ alignSelf: "flex-end" }}>
-            <Muted theme={theme}>{t("markRead")}</Muted>
-          </Pressable>
-        ) : null}
-      </Section>
     </View>
   );
 }
@@ -133,6 +109,7 @@ export function OrchestratorPanel({ theme, workspaceId, navigation }: PluginWork
     <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} contentContainerStyle={{ padding: 16 }}>
       <Text style={{ color: c.foreground, fontWeight: "700", fontSize: 15, marginBottom: 14 }}>{name}</Text>
       {readers}
+      <StatusSummary theme={theme} statuses={contents.flatMap((content) => content.items.filter((item) => item.kind === "status"))} />
       <PullRequests
         theme={theme}
         prs={mergePrs(contents.map((content) => content.prs))}
