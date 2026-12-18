@@ -24,7 +24,7 @@ waiting for you, and the news worth reading. Nothing waits for hours unnoticed.
     at a time, Open by default: clicking an open group closes it, clicking a closed one opens it
     and closes the others. Workspaces without a PR and background workspaces (helpers such as
     advisors or reviewers) are left out.
-  - **Waiting for you:** decisions the orchestrator asked for, shown in full: the context, 2 to 4
+  - **Waiting for you** (hidden when nothing is pending): decisions the orchestrator asked for, shown in full: the context, 2 to 4
     options with details and trade-offs, and the recommendation. The recommended option comes first and starts selected; press **Confirm**, pick another, write a free reply, or **Cancel** a decision that is not ready to be made (the agent is told to have the topic clarified and to ask again once it is better defined). Only the oldest decision is open; the others wait collapsed and open one by one as each is handled, or with a tap.
 - **Agent tools** for every agent, except agents in workspaces created by another agent: `orq_request_decision`, `orq_set_status`,
   `orq_resolve`, `orq_track_pr` and `orq_untrack_pr`.

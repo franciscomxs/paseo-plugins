@@ -67,10 +67,10 @@ function WorkspaceItems({ theme, contents }: { theme: PluginTheme; contents: Age
     return true;
   }
 
+  if (decisions.length === 0) return null;
   return (
     <View>
-      <Section theme={theme} title={t("waiting", { count: decisions.length })} warn={decisions.length > 0}>
-        {decisions.length === 0 ? <Muted theme={theme}>{t("nothingPending")}</Muted> : null}
+      <Section theme={theme} title={t("waiting", { count: decisions.length })} warn>
         {/* One decision at a time: the oldest is open, the next opens once it is answered or cancelled. Tapping a collapsed one opens it, so a stuck decision never blocks the rest. */}
         {decisions.map((decision) =>
           decision.key === open ? (
