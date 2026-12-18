@@ -11,7 +11,7 @@ import {
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { groupPrs, isStale, linkWorkspaces, openGroup, type CiState, type PrGroup, type PrStatus, type TrackedPr } from "../shared/pull-requests";
+import { groupPrs, isStale, linkWorkspaces, openGroup, toggleGroup, type CiState, type PrGroup, type PrStatus, type TrackedPr } from "../shared/pull-requests";
 import { refreshPrsRpc } from "../shared/rpc";
 import { elapsed } from "./format";
 import { messages } from "./i18n";
@@ -165,7 +165,7 @@ function GroupHeader({ theme, group, count, open, first, onPress }: { theme: Plu
 
 /**
  * The pinned list: one row per pull request of the workspace, with links to the PR and to the
- * workspace that implements it, grouped by status with one group open at a time.
+ * workspace that implements it, grouped by status with at most one group open at a time.
  */
 export function PullRequests({
   theme,
@@ -196,7 +196,7 @@ export function PullRequests({
   const links = linkWorkspaces(prs, children, new Set(refs.keys()));
   const c = theme.colors;
   const groups = groupPrs(prs);
-  const [chosen, setChosen] = useState<PrGroup | null>(null);
+  const [chosen, setChosen] = useState<PrGroup | null>("open");
   const shown = openGroup(groups.map((g) => g.group), chosen);
   const workspaceIds = children.map((child) => child.id).join(",");
 
@@ -219,7 +219,7 @@ export function PullRequests({
       <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, backgroundColor: c.surface1, paddingHorizontal: 10 }}>
         {groups.map(({ group, prs: items }, index) => (
           <View key={group}>
-            <GroupHeader theme={theme} group={group} count={items.length} open={group === shown} first={index === 0} onPress={() => setChosen(group)} />
+            <GroupHeader theme={theme} group={group} count={items.length} open={group === shown} first={index === 0} onPress={() => setChosen(toggleGroup(group, shown))} />
             {group === shown
               ? items.map((pr) => <PrRow key={pr.id} theme={theme} pr={pr} workspace={refs.get(links.get(pr.id) ?? "")} navigation={navigation} />)
               : null}

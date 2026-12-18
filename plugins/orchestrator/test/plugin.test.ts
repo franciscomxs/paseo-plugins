@@ -3,7 +3,7 @@ import { mock, test } from "node:test";
 import type { AgentToolContext, AgentToolDefinition } from "@getpaseo/plugin/server";
 import { ITEMS_KEY, MAX_DECISIONS, MAX_UPDATES, answerMessage, cancelMessage, decisionQueue, readItems, type Decision, type Item, type Update } from "../shared/items";
 import { compilePatterns, invalidPatterns, isStillWorkingNotice } from "../shared/settings";
-import { PRS_KEY, STALE_AFTER_MS, addDiscovered, groupPrs, isStale, openGroup, linkWorkspaces, mergePrs, parsePrRef, parseRemote, readPrs, type TrackedPr } from "../shared/pull-requests";
+import { PRS_KEY, STALE_AFTER_MS, addDiscovered, groupPrs, isStale, openGroup, toggleGroup, linkWorkspaces, mergePrs, parsePrRef, parseRemote, readPrs, type TrackedPr } from "../shared/pull-requests";
 import { fetchPullRequest, findPullRequest, toSnapshot, type RawPullRequest } from "../server/github";
 import { appendUpdate, createItemTools, validateDecision } from "../server/item-tools";
 import { ListStore, type Paseo } from "../server/list-store";
@@ -430,10 +430,15 @@ test("PRs group by status in display order, empty groups left out", () => {
   const groups = groupPrs(prs);
   assert.deepEqual(groups.map((g) => [g.group, g.prs.length]), [["merged", 1], ["closed", 1], ["open", 3], ["draft", 1]]);
   assert.deepEqual(groupPrs([{ status: "draft" }]).map((g) => g.group), ["draft"]);
-  assert.equal(openGroup(["merged", "open"], null), "open");
+  assert.equal(openGroup(["merged", "open"], "open"), "open");
+  assert.equal(openGroup(["merged", "open"], null), undefined);
   assert.equal(openGroup(["merged", "open"], "merged"), "merged");
   assert.equal(openGroup(["merged", "draft"], "closed"), "merged");
-  assert.equal(openGroup([], null), undefined);
+  assert.equal(openGroup([], "open"), undefined);
+  // Clicking the open group closes all; clicking a closed one opens only it.
+  assert.equal(toggleGroup("open", "open"), null);
+  assert.equal(toggleGroup("merged", "open"), "merged");
+  assert.equal(toggleGroup("merged", undefined), "merged");
 });
 
 test("decision queue: oldest open, handled ones leave, a chosen one opens", () => {

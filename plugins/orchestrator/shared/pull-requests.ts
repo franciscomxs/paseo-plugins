@@ -119,10 +119,14 @@ export function groupPrs<T extends Pick<TrackedPr, "status">>(prs: readonly T[])
   return prGroups.map((group) => ({ group, prs: prs.filter((pr) => groupOf(pr) === group) })).filter((g) => g.prs.length > 0);
 }
 
-/** The group to show open: the chosen one while it exists, else Open, else the first. */
+/** The group to show open: none when `null` (all closed), else the picked one while it exists, else Open, else the first. */
 export function openGroup(groups: readonly PrGroup[], chosen: PrGroup | null): PrGroup | undefined {
-  return [chosen, "open" as const].find((g) => g && groups.includes(g)) ?? groups[0];
+  if (chosen === null) return undefined;
+  return [chosen, "open" as const].find((g) => groups.includes(g)) ?? groups[0];
 }
+
+/** A click on the open group closes it; a click on a closed one opens it and closes the others. */
+export const toggleGroup = (clicked: PrGroup, shown: PrGroup | undefined): PrGroup | null => (clicked === shown ? null : clicked);
 
 export const prId = ({ owner, repo, number }: PrRef) => `${owner}/${repo}#${number}`;
 export const prUrl = ({ owner, repo, number }: PrRef) => `https://github.com/${owner}/${repo}/pull/${number}`;
